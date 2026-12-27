@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Headphones, Keyboard, Laptop, Package, Smartphone } from 'lucide-react';
 
-interface ProductVisualProps {
+export interface ProductVisualProps {
   name: string;
-  category: string;
+  category?: string;
   slug?: string;
   brand?: string | null;
   thumbnailUrl?: string | null;
@@ -36,94 +36,150 @@ const CATEGORY_FALLBACK_PHOTOS: Record<string, string> = {
 };
 
 function resolveFallbackPhoto(slug?: string, category?: string, name?: string): string | null {
-  if (slug && SLUG_FALLBACK_PHOTOS[slug.toLowerCase()]) {
-    return SLUG_FALLBACK_PHOTOS[slug.toLowerCase()];
+  if (slug) {
+    const normalizedSlug = slug.trim().toLowerCase();
+    if (SLUG_FALLBACK_PHOTOS[normalizedSlug]) {
+      return SLUG_FALLBACK_PHOTOS[normalizedSlug];
+    }
   }
 
-  const hay = `${category ?? ''} ${name ?? ''}`.toLowerCase();
-  if (hay.includes('iphone') || hay.includes('galaxy') || hay.includes('phone') || hay.includes('mobile')) {
+  const hay = `${slug ?? ''} ${category ?? ''} ${name ?? ''}`.toLowerCase();
+  if (
+    hay.includes('iphone') ||
+    hay.includes('galaxy') ||
+    hay.includes('phone') ||
+    hay.includes('mobile') ||
+    hay.includes('điện thoại')
+  ) {
     return CATEGORY_FALLBACK_PHOTOS.smartphones;
   }
-  if (hay.includes('macbook') || hay.includes('laptop') || hay.includes('pc')) {
+  if (
+    hay.includes('macbook') ||
+    hay.includes('laptop') ||
+    hay.includes('notebook') ||
+    hay.includes('pc')
+  ) {
     return CATEGORY_FALLBACK_PHOTOS.laptops;
   }
-  if (hay.includes('sony') || hay.includes('audio') || hay.includes('headphone') || hay.includes('xm5')) {
+  if (
+    hay.includes('sony') ||
+    hay.includes('audio') ||
+    hay.includes('headphone') ||
+    hay.includes('airpods') ||
+    hay.includes('tai nghe') ||
+    hay.includes('xm5')
+  ) {
     return CATEGORY_FALLBACK_PHOTOS.audio;
   }
-  if (hay.includes('keychron') || hay.includes('keyboard') || hay.includes('accessor')) {
+  if (
+    hay.includes('keychron') ||
+    hay.includes('keyboard') ||
+    hay.includes('accessor') ||
+    hay.includes('bàn phím') ||
+    hay.includes('chuột')
+  ) {
     return CATEGORY_FALLBACK_PHOTOS.accessories;
   }
-  return null;
+  return CATEGORY_FALLBACK_PHOTOS.smartphones;
 }
 
-function getCategoryIcon(category: string) {
-  const lower = category.toLowerCase();
-  if (lower.includes('phone') || lower.includes('mobile')) return Smartphone;
-  if (lower.includes('laptop') || lower.includes('pc')) return Laptop;
-  if (lower.includes('audio') || lower.includes('headphone')) return Headphones;
-  if (lower.includes('accessor') || lower.includes('keyboard')) return Keyboard;
+function getCategoryIcon(category: string, name: string) {
+  const lower = `${category} ${name}`.toLowerCase();
+  if (lower.includes('phone') || lower.includes('mobile') || lower.includes('iphone')) {
+    return Smartphone;
+  }
+  if (lower.includes('laptop') || lower.includes('macbook') || lower.includes('pc')) {
+    return Laptop;
+  }
+  if (lower.includes('audio') || lower.includes('headphone') || lower.includes('sony')) {
+    return Headphones;
+  }
+  if (lower.includes('accessor') || lower.includes('keyboard') || lower.includes('keychron')) {
+    return Keyboard;
+  }
   return Package;
 }
 
 export function ProductVisual({
   name,
-  category,
+  category = '',
   slug,
   brand,
   thumbnailUrl,
   className = 'aspect-[4/3]',
   zoomOnHover = true,
 }: ProductVisualProps) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const fallbackUrl = resolveFallbackPhoto(slug, category, name);
   const initialUrl =
-    thumbnailUrl && !thumbnailUrl.includes('cdn.flashmart.dev')
-      ? thumbnailUrl
-      : fallbackUrl;
+    thumbnailUrl && !thumbnailUrl.includes('cdn.flashmart.dev') ? thumbnailUrl : fallbackUrl;
 
   const [currentSrc, setCurrentSrc] = useState<string | null>(initialUrl);
   const [exhausted, setExhausted] = useState<boolean>(!initialUrl);
+  const [isLoaded, setIsLoaded] = useState<boolean>(false);
 
   useEffect(() => {
     const nextInitial =
-      thumbnailUrl && !thumbnailUrl.includes('cdn.flashmart.dev')
-        ? thumbnailUrl
-        : fallbackUrl;
+      thumbnailUrl && !thumbnailUrl.includes('cdn.flashmart.dev') ? thumbnailUrl : fallbackUrl;
     setCurrentSrc(nextInitial);
     setExhausted(!nextInitial);
+    setIsLoaded(false);
   }, [thumbnailUrl, fallbackUrl]);
+
+  useEffect(() => {
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setIsLoaded(true);
+    }
+  }, [currentSrc]);
 
   const handleImageError = () => {
     if (fallbackUrl && currentSrc !== fallbackUrl) {
       setCurrentSrc(fallbackUrl);
+      setIsLoaded(false);
     } else {
       setExhausted(true);
+      setIsLoaded(true);
     }
   };
 
-  const Icon = getCategoryIcon(category);
+  const Icon = getCategoryIcon(category, name);
 
   return (
     <div
-      className={`relative flex items-center justify-center overflow-hidden bg-[#F5F5F7] ${className}`}
+      className={`relative flex items-center justify-center overflow-hidden bg-[#F5F5F7] select-none after:pointer-events-none after:absolute after:inset-0 after:ring-1 after:ring-black/[0.04] after:ring-inset ${className}`}
     >
       {currentSrc && !exhausted ? (
-        <img
-          src={currentSrc}
-          alt={name}
-          loading="lazy"
-          onError={handleImageError}
-          className={`h-full w-full object-cover ${
-            zoomOnHover ? 'transition-transform duration-300 ease-out group-hover:scale-105' : ''
-          }`}
-        />
+        <>
+          {!isLoaded && (
+            <div aria-hidden="true" className="fm-skeleton absolute inset-0" />
+          )}
+          <img
+            ref={imgRef}
+            src={currentSrc}
+            alt={name}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setIsLoaded(true)}
+            onError={handleImageError}
+            className={`h-full w-full object-cover transition-opacity duration-200 ${
+              isLoaded ? 'opacity-100' : 'opacity-0'
+            } ${
+              zoomOnHover
+                ? 'fm-photo-zoom transition-transform duration-300 ease-out group-hover:scale-[1.03]'
+                : ''
+            }`}
+          />
+        </>
       ) : (
         <div className="flex flex-col items-center justify-center gap-2 px-4 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-neutral-200 bg-white text-[#1D1D1F]">
-            <Icon className="h-7 w-7 stroke-[1.75]" />
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-neutral-200 bg-white text-[#1D1D1F] shadow-2xs">
+            <Icon className="h-6 w-6 stroke-[1.75]" aria-hidden="true" />
           </div>
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-neutral-500">
-            {brand ?? category}
-          </span>
+          {(brand || category) && (
+            <span className="text-[11px] font-semibold uppercase tracking-widest text-neutral-500">
+              {brand ?? category}
+            </span>
+          )}
         </div>
       )}
     </div>

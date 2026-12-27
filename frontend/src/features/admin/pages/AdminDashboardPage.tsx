@@ -1,18 +1,22 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   Archive,
+  Boxes,
   CheckCircle2,
   Flame,
   Loader2,
   Package,
   Plus,
   Save,
+  SlidersHorizontal,
+  X,
   Zap,
 } from 'lucide-react';
 import { catalogApi } from '@/features/catalog/api/catalogApi';
 import { flashSaleApi } from '@/features/flash-sale/api/flashSaleApi';
+import { ProductVisual } from '@/shared/components/ProductVisual';
 import { FlashSaleStatusBadge } from '@/shared/components/StatusBadge';
 import type { ProductSkuDto } from '@/shared/types/api';
 import {
@@ -55,6 +59,32 @@ export function AdminDashboardPage() {
     queryFn: flashSaleApi.getActive,
   });
 
+  // --- Executive KPI Strip Metrics ---
+  const kpiMetrics = useMemo(() => {
+    const productItems = productsQuery.data?.items ?? [];
+    const totalProducts = productsQuery.data?.totalCount ?? 0;
+    const totalAvailableStock = productItems.reduce((sum, p) => sum + p.totalAvailableStock, 0);
+
+    const campaigns = flashSalesQuery.data?.flashSales ?? [];
+    const activeCampaignCount = campaigns.filter((c) => c.status === 'active').length;
+    const allFlashItems = campaigns.flatMap((c) => c.items);
+    const redisRemainingSlots = allFlashItems.reduce((sum, i) => sum + i.remainingStock, 0);
+    const totalAllocatedSlots = allFlashItems.reduce((sum, i) => sum + i.saleStock, 0);
+    const warmedItemsCount = allFlashItems.filter((i) => i.isWarmedUp).length;
+
+    return {
+      totalProducts,
+      loadedProductsCount: productItems.length,
+      totalAvailableStock,
+      totalCampaigns: campaigns.length,
+      activeCampaignCount,
+      redisRemainingSlots,
+      totalAllocatedSlots,
+      warmedItemsCount,
+      totalFlashItems: allFlashItems.length,
+    };
+  }, [productsQuery.data, flashSalesQuery.data]);
+
   // --- Product Create Form ---
   const [newProdName, setNewProdName] = useState('');
   const [newProdCategory, setNewProdCategory] = useState('Smartphones');
@@ -84,7 +114,7 @@ export function AdminDashboardPage() {
       }),
     onSuccess: (created) => {
       setErrorMsg(null);
-      setNotice(`Đã tạo sản phẩm "${created.name}" (${created.slug}).`);
+      setNotice(`Đã tạo sản phẩm "${created.name}" (${created.slug}) và đồng bộ danh mục.`);
       setNewProdName('');
       setNewProdBrand('');
       setNewProdDesc('');
@@ -102,7 +132,7 @@ export function AdminDashboardPage() {
     mutationFn: (productId: string) => catalogApi.archiveProduct(productId),
     onSuccess: () => {
       setErrorMsg(null);
-      setNotice('Đã lưu trữ (soft archive) sản phẩm và xóa cache Redis.');
+      setNotice('Đã lưu trữ mềm (Soft Archive) sản phẩm và xóa khóa cache Redis.');
       setSelectedSlug('');
       void queryClient.invalidateQueries({ queryKey: ['admin', 'products'] });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -127,7 +157,7 @@ export function AdminDashboardPage() {
     },
     onSuccess: (updated) => {
       setErrorMsg(null);
-      setNotice(`Đã cập nhật SKU ${updated.skuCode} (v${updated.version}) và xóa cache Redis.`);
+      setNotice(`Đã cập nhật SKU ${updated.skuCode} (v${updated.version}) và làm mới cache Redis.`);
       void queryClient.invalidateQueries({ queryKey: ['admin', 'product-detail', selectedSlug] });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'products'] });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -177,7 +207,9 @@ export function AdminDashboardPage() {
     },
     onSuccess: (created) => {
       setErrorMsg(null);
-      setNotice(`Đã tạo chiến dịch "${created.name}". Nhấn "Warmup Redis" để nạp tồn kho mở bán!`);
+      setNotice(
+        `Đã tạo chiến dịch "${created.name}". Nhấn "Warmup Redis" để nạp tồn kho mở bán nguyên tử!`
+      );
       setFsName('');
       setFsDesc('');
       void queryClient.invalidateQueries({ queryKey: ['flash-sales', 'active'] });
@@ -193,7 +225,7 @@ export function AdminDashboardPage() {
     onSuccess: (res) => {
       setErrorMsg(null);
       setNotice(
-        `Warmup Redis thành công (${res.warmedItemCount} item, trạng thái: ${res.status}). Khách hàng có thể săn ngay!`
+        `Warmup Redis thành công (${res.warmedItemCount} SKU, trạng thái: ${res.status}). Khách hàng có thể săn suất ngay!`
       );
       void queryClient.invalidateQueries({ queryKey: ['flash-sales', 'active'] });
     },
@@ -216,127 +248,297 @@ export function AdminDashboardPage() {
   const fsSkus = fsProductDetailQuery.data?.product.skus ?? [];
 
   return (
-    <div>
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
+    <div data-enter className="space-y-6">
+      {/* Executive Header & Segmented Tabs */}
+      <div className="flex flex-col justify-between gap-4 border-b border-neutral-200 pb-5 lg:flex-row lg:items-end">
         <div>
-          <p className="text-xs font-bold uppercase tracking-widest text-red-600">Admin Console</p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950">
-            Quản trị Catalog &amp; Flash Sale
+          <p className="text-xs font-bold uppercase tracking-widest text-[#D70018]">
+            Admin Operations Console
+          </p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#1D1D1F] sm:text-3xl">
+            Quản trị Catalog &amp; Chiến dịch Flash Sale
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Quản lý sản phẩm/SKU (tự động invalidate cache Redis) và tạo/warmup chiến dịch Flash Sale.
+          <p className="mt-1 text-sm text-neutral-600">
+            Điều phối sản phẩm, cập nhật tồn kho SKU có khóa phiên bản và nạp bộ đếm Redis Lua.
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-slate-200 bg-white p-1">
+        <div
+          role="tablist"
+          aria-label="Chế độ quản trị"
+          className="inline-flex self-start rounded-xl border border-neutral-200 bg-white p-1 lg:self-auto"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'flash-sales'}
             onClick={() => setActiveTab('flash-sales')}
-            className={`inline-flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-xs font-extrabold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] ${
               activeTab === 'flash-sales'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-700 hover:bg-slate-100'
+                ? 'bg-[#1D1D1F] text-white'
+                : 'text-neutral-700 hover:bg-[#F5F5F7]'
             }`}
           >
-            <Flame className="h-3.5 w-3.5" />
-            Flash Sales &amp; Warmup
+            <Flame className="h-4 w-4 text-[#EE4D2D]" />
+            <span>Flash Sales &amp; Warmup</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                activeTab === 'flash-sales'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#F5F5F7] text-neutral-700'
+              }`}
+            >
+              {kpiMetrics.totalCampaigns}
+            </span>
           </button>
+
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'catalog'}
             onClick={() => setActiveTab('catalog')}
-            className={`inline-flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-xs font-extrabold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D1D1F] ${
               activeTab === 'catalog'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-700 hover:bg-slate-100'
+                ? 'bg-[#1D1D1F] text-white'
+                : 'text-neutral-700 hover:bg-[#F5F5F7]'
             }`}
           >
-            <Package className="h-3.5 w-3.5" />
-            Products &amp; SKUs
+            <Package className="h-4 w-4" />
+            <span>Products &amp; SKUs</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                activeTab === 'catalog'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#F5F5F7] text-neutral-700'
+              }`}
+            >
+              {kpiMetrics.totalProducts}
+            </span>
           </button>
         </div>
       </div>
 
+      {/* Executive 4-Card KPI Strip */}
+      <section aria-label="Chỉ số vận hành hệ thống" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+              Tổng sản phẩm
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F5F7] text-[#1D1D1F]">
+              <Package className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-[#1D1D1F] tabular-nums">
+            {kpiMetrics.totalProducts}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            Đang hiển thị {kpiMetrics.loadedProductsCount} mặt hàng active
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+              Tổng tồn kho khả dụng
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <Boxes className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-[#1D1D1F] tabular-nums">
+            {kpiMetrics.totalAvailableStock.toLocaleString('vi-VN')}
+          </p>
+          <p className="mt-1 text-xs text-emerald-700">
+            Đơn vị sẵn sàng giữ chỗ trên PostgreSQL
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+              Chiến dịch Flash Sale
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+              <Flame className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-[#1D1D1F] tabular-nums">
+            {kpiMetrics.totalCampaigns}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            {kpiMetrics.activeCampaignCount} đang diễn ra ·{' '}
+            {Math.max(0, kpiMetrics.totalCampaigns - kpiMetrics.activeCampaignCount)} sắp mở
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+              Suất Flash Sale trên Redis
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-[#D70018]">
+              <Zap className="h-4 w-4 fill-current" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-[#D70018] tabular-nums">
+            {kpiMetrics.redisRemainingSlots.toLocaleString('vi-VN')}
+            <span className="ml-1.5 text-sm font-semibold text-neutral-400">
+              / {kpiMetrics.totalAllocatedSlots.toLocaleString('vi-VN')}
+            </span>
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            {kpiMetrics.warmedItemsCount}/{kpiMetrics.totalFlashItems} biến thể đã Warmup Lua
+          </p>
+        </div>
+      </section>
+
+      {/* Instant Feedback Alerts */}
       {notice && (
-        <div className="mt-5 flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{notice}</span>
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
+        >
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span className="font-medium">{notice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Đóng thông báo"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-emerald-700 hover:bg-emerald-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
       {errorMsg && (
-        <div className="mt-5 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{errorMsg}</span>
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-[#D70018]"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span className="font-medium">{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            aria-label="Đóng thông báo lỗi"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#D70018] hover:bg-red-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
       {/* TAB 1: FLASH SALES & WARMUP */}
       {activeTab === 'flash-sales' && (
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           <form
             onSubmit={handleCreateFlashSale}
-            className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-5"
+            className="rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-5"
           >
-            <h2 className="text-base font-bold text-slate-900">Tạo chiến dịch Flash Sale</h2>
-            <div className="mt-4 space-y-3.5">
+            <div className="border-b border-neutral-100 pb-4">
+              <h2 className="text-base font-extrabold text-[#1D1D1F]">
+                Khởi tạo chiến dịch Flash Sale
+              </h2>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                Định cấu hình khung giờ, hạn mức mỗi tài khoản và mức giá Flash Sale.
+              </p>
+            </div>
+
+            <div className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Tên chiến dịch</label>
+                <label
+                  htmlFor="fs-name"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                >
+                  Tên chiến dịch
+                </label>
                 <input
+                  id="fs-name"
                   type="text"
                   required
                   value={fsName}
                   onChange={(e) => setFsName(e.target.value)}
-                  placeholder="VD: Flash Sale 12H Trưa"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  placeholder="Flash Sale Khung Giờ Vàng"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] placeholder:text-neutral-400 outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Mô tả</label>
+                <label
+                  htmlFor="fs-desc"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                >
+                  Ghi chú vận hành
+                </label>
                 <input
+                  id="fs-desc"
                   type="text"
                   value={fsDesc}
                   onChange={(e) => setFsDesc(e.target.value)}
-                  placeholder="Số lượng giới hạn, mở bán trên Redis Lua"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  placeholder="Số lượng giới hạn, kiểm soát tồn kho trên Redis Lua"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] placeholder:text-neutral-400 outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Bắt đầu</label>
+                  <label
+                    htmlFor="fs-starts-at"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Thời điểm mở bán
+                  </label>
                   <input
+                    id="fs-starts-at"
                     type="datetime-local"
                     required
                     value={fsStartsAt}
                     onChange={(e) => setFsStartsAt(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-xs text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Kết thúc</label>
+                  <label
+                    htmlFor="fs-ends-at"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Thời điểm kết thúc
+                  </label>
                   <input
+                    id="fs-ends-at"
                     type="datetime-local"
                     required
                     value={fsEndsAt}
                     onChange={(e) => setFsEndsAt(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-xs text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">1. Chọn sản phẩm</label>
+                <label
+                  htmlFor="fs-product-slug"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                >
+                  1. Chọn sản phẩm gốc
+                </label>
                 <select
+                  id="fs-product-slug"
                   required
                   value={fsProductSlug}
                   onChange={(e) => {
                     setFsProductSlug(e.target.value);
                     setFsSkuId('');
                   }}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                 >
-                  <option value="">-- Chọn sản phẩm --</option>
+                  <option value="">-- Chọn sản phẩm từ Catalog --</option>
                   {productsQuery.data?.items.map((p) => (
                     <option key={p.id} value={p.slug}>
                       {p.name} ({p.category})
@@ -346,20 +548,27 @@ export function AdminDashboardPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">2. Chọn biến thể SKU</label>
+                <label
+                  htmlFor="fs-sku-id"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                >
+                  2. Chọn biến thể SKU
+                </label>
                 <select
+                  id="fs-sku-id"
                   required
                   disabled={fsSkus.length === 0}
                   value={fsSkuId || fsSkus[0]?.id || ''}
                   onChange={(e) => setFsSkuId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15 disabled:bg-[#F5F5F7] disabled:text-neutral-400"
                 >
                   {fsSkus.length === 0 ? (
-                    <option value="">Chọn sản phẩm trước</option>
+                    <option value="">Vui lòng chọn sản phẩm trước</option>
                   ) : (
                     fsSkus.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.skuCode} · {formatAttributes(s.attributes)} (Khả dụng: {s.availableQuantity}, Giá gốc: {formatVnd(s.price)})
+                        {s.skuCode} · {formatAttributes(s.attributes)} (Khả dụng:{' '}
+                        {s.availableQuantity} · Giá gốc: {formatVnd(s.price)})
                       </option>
                     ))
                   )}
@@ -368,37 +577,55 @@ export function AdminDashboardPage() {
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Giá Flash (VND)</label>
+                  <label
+                    htmlFor="fs-price"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Giá Flash
+                  </label>
                   <input
+                    id="fs-price"
                     type="number"
                     min={0}
                     required
                     value={fsPrice}
                     onChange={(e) => setFsPrice(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm tabular-nums"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Suất bán</label>
+                  <label
+                    htmlFor="fs-sale-stock"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Tổng suất
+                  </label>
                   <input
+                    id="fs-sale-stock"
                     type="number"
                     min={1}
                     required
                     value={fsSaleStock}
                     onChange={(e) => setFsSaleStock(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm tabular-nums"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Max/User</label>
+                  <label
+                    htmlFor="fs-user-limit"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Giới hạn/User
+                  </label>
                   <input
+                    id="fs-user-limit"
                     type="number"
                     min={1}
                     max={50}
                     required
                     value={fsPerUserLimit}
                     onChange={(e) => setFsPerUserLimit(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm tabular-nums"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   />
                 </div>
               </div>
@@ -406,38 +633,66 @@ export function AdminDashboardPage() {
               <button
                 type="submit"
                 disabled={createFlashSaleMutation.isPending || fsSkus.length === 0}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1D1D1F] px-4 text-sm font-bold text-white transition hover:bg-neutral-800 active:scale-[0.99] disabled:opacity-50"
               >
                 {createFlashSaleMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Plus className="h-4 w-4" />
                 )}
-                Tạo chiến dịch Flash Sale
+                <span>Tạo chiến dịch Flash Sale</span>
               </button>
             </div>
           </form>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-7">
-            <h2 className="text-base font-bold text-slate-900">
-              Chiến dịch hiện tại ({flashSalesQuery.data?.flashSales.length ?? 0})
-            </h2>
+          <section className="rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-7">
+            <div className="flex items-center justify-between gap-2 border-b border-neutral-100 pb-4">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1D1D1F]">
+                  Chiến dịch hiện tại &amp; Lịch mở bán
+                </h2>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Nạp trước tồn kho lên Redis (Warmup) để kích hoạt cổng trừ suất Lua nguyên tử.
+                </p>
+              </div>
+              <span className="rounded-full bg-[#F5F5F7] px-2.5 py-1 text-xs font-bold text-[#1D1D1F] tabular-nums">
+                {flashSalesQuery.data?.flashSales.length ?? 0} chiến dịch
+              </span>
+            </div>
 
             {flashSalesQuery.isLoading ? (
-              <div className="py-10 text-center text-sm text-slate-500">Đang tải...</div>
+              <div className="space-y-3 pt-4">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-[#F5F5F7]"
+                  />
+                ))}
+              </div>
             ) : !flashSalesQuery.data || flashSalesQuery.data.flashSales.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">Chưa có chiến dịch nào đang mở hoặc lên lịch.</p>
+              <div className="py-12 text-center">
+                <Flame className="mx-auto h-8 w-8 text-neutral-300" />
+                <p className="mt-2 text-sm font-bold text-[#1D1D1F]">
+                  Chưa có chiến dịch nào đang mở hoặc lên lịch
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Sử dụng biểu mẫu bên trái để tạo khung giờ Flash Sale mới.
+                </p>
+              </div>
             ) : (
               <div className="mt-4 space-y-4">
                 {flashSalesQuery.data.flashSales.map((fs) => (
-                  <div key={fs.id} className="rounded-md border border-slate-200 p-4">
+                  <div
+                    key={fs.id}
+                    className="rounded-xl border border-neutral-200 bg-[#F5F5F7]/50 p-4"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-slate-950">{fs.name}</h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-extrabold text-[#1D1D1F]">{fs.name}</h3>
                           <FlashSaleStatusBadge status={fs.status} />
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-500">
+                        <p className="mt-1 text-xs text-neutral-500 tabular-nums">
                           {formatDateTime(fs.startsAt)} → {formatDateTime(fs.endsAt)}
                         </p>
                       </div>
@@ -446,39 +701,65 @@ export function AdminDashboardPage() {
                         type="button"
                         disabled={warmupMutation.isPending}
                         onClick={() => warmupMutation.mutate(fs.id)}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#D70018] px-4 text-xs font-extrabold text-white transition hover:bg-[#b80014] active:scale-[0.99] disabled:opacity-50"
                       >
                         <Zap className="h-3.5 w-3.5 fill-current" />
-                        Warmup Redis
+                        <span>Warmup Redis</span>
                       </button>
                     </div>
 
-                    <div className="mt-3 overflow-x-auto">
+                    <div className="mt-3.5 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
                       <table className="w-full text-left text-xs">
-                        <thead className="border-b border-slate-200 text-slate-500">
+                        <thead className="border-b border-neutral-200 bg-[#F5F5F7] text-neutral-600">
                           <tr>
-                            <th className="py-1.5 pr-2 font-semibold">SKU</th>
-                            <th className="py-1.5 pr-2 font-semibold">Giá Flash</th>
-                            <th className="py-1.5 pr-2 font-semibold">Redis Còn / Suất</th>
-                            <th className="py-1.5 font-semibold">Trạng thái</th>
+                            <th className="px-3.5 py-2.5 font-bold uppercase tracking-wider">
+                              Sản phẩm / SKU
+                            </th>
+                            <th className="px-3.5 py-2.5 font-bold uppercase tracking-wider">
+                              Giá Flash
+                            </th>
+                            <th className="px-3.5 py-2.5 font-bold uppercase tracking-wider">
+                              Redis Còn / Tổng
+                            </th>
+                            <th className="px-3.5 py-2.5 font-bold uppercase tracking-wider">
+                              Trạng thái Redis
+                            </th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-neutral-100">
                           {fs.items.map((item) => (
                             <tr key={item.id}>
-                              <td className="py-2 pr-2 font-mono">{item.skuCode}</td>
-                              <td className="py-2 pr-2 font-bold text-red-600 tabular-nums">
-                                {formatVnd(item.flashPrice)}
+                              <td className="px-3.5 py-3">
+                                <p className="font-bold text-[#1D1D1F]">{item.productName}</p>
+                                <p className="font-mono text-[11px] text-neutral-500">
+                                  {item.skuCode} · Max {item.perUserLimit}/user
+                                </p>
                               </td>
-                              <td className="py-2 pr-2 tabular-nums">
-                                <strong>{item.remainingStock}</strong> / {item.saleStock} (DB sold: {item.soldCount})
+                              <td className="px-3.5 py-3 tabular-nums">
+                                <p className="font-extrabold text-[#D70018]">
+                                  {formatVnd(item.flashPrice)}
+                                </p>
+                                {item.originalPrice > item.flashPrice && (
+                                  <p className="text-[11px] text-neutral-400 line-through">
+                                    {formatVnd(item.originalPrice)}
+                                  </p>
+                                )}
                               </td>
-                              <td className="py-2">
+                              <td className="px-3.5 py-3 tabular-nums">
+                                <span className="font-extrabold text-[#1D1D1F]">
+                                  {item.remainingStock}
+                                </span>{' '}
+                                <span className="text-neutral-500">/ {item.saleStock}</span>
+                                <p className="text-[11px] text-neutral-500">
+                                  DB đã chốt: {item.soldCount}
+                                </p>
+                              </td>
+                              <td className="px-3.5 py-3">
                                 <span
-                                  className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                                  className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-bold ${
                                     item.isWarmedUp
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : 'bg-amber-50 text-amber-800'
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                      : 'border-amber-200 bg-amber-50 text-amber-800'
                                   }`}
                                 >
                                   {item.isWarmedUp ? 'Warmed Up' : 'Pending Warmup'}
@@ -499,32 +780,50 @@ export function AdminDashboardPage() {
 
       {/* TAB 2: PRODUCTS & SKUS */}
       {activeTab === 'catalog' && (
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           <form
             onSubmit={handleCreateProduct}
-            className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-5"
+            className="rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-5"
           >
-            <h2 className="text-base font-bold text-slate-900">Thêm sản phẩm mới</h2>
-            <div className="mt-4 space-y-3">
+            <div className="border-b border-neutral-100 pb-4">
+              <h2 className="text-base font-extrabold text-[#1D1D1F]">Thêm sản phẩm mới</h2>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                Khởi tạo sản phẩm kèm biến thể SKU mặc định và tự động xóa cache danh mục.
+              </p>
+            </div>
+
+            <div className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Tên sản phẩm</label>
+                <label
+                  htmlFor="prod-name"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                >
+                  Tên sản phẩm
+                </label>
                 <input
+                  id="prod-name"
                   type="text"
                   required
                   value={newProdName}
                   onChange={(e) => setNewProdName(e.target.value)}
-                  placeholder="VD: Apple Watch Ultra 2"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Apple Watch Ultra 2 Titanium"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] placeholder:text-neutral-400 outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Danh mục</label>
+                  <label
+                    htmlFor="prod-category"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Danh mục
+                  </label>
                   <select
+                    id="prod-category"
                     value={newProdCategory}
                     onChange={(e) => setNewProdCategory(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   >
                     <option value="Smartphones">Smartphones</option>
                     <option value="Laptops">Laptops</option>
@@ -533,70 +832,110 @@ export function AdminDashboardPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Thương hiệu</label>
+                  <label
+                    htmlFor="prod-brand"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                  >
+                    Thương hiệu
+                  </label>
                   <input
+                    id="prod-brand"
                     type="text"
                     value={newProdBrand}
                     onChange={(e) => setNewProdBrand(e.target.value)}
                     placeholder="Apple"
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#1D1D1F] placeholder:text-neutral-400 outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Mô tả</label>
+                <label
+                  htmlFor="prod-desc"
+                  className="block text-xs font-bold uppercase tracking-wider text-[#1D1D1F]"
+                >
+                  Mô tả tóm tắt
+                </label>
                 <textarea
+                  id="prod-desc"
                   rows={2}
                   value={newProdDesc}
                   onChange={(e) => setNewProdDesc(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Thông số kỹ thuật nổi bật và chính sách bảo hành..."
+                  className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-white p-3.5 text-sm text-[#1D1D1F] placeholder:text-neutral-400 outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                 />
               </div>
 
-              <div className="border-t border-slate-200 pt-3">
-                <p className="text-xs font-bold uppercase tracking-wide text-slate-600">SKU khởi tạo</p>
-                <div className="mt-2 grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-neutral-200 bg-[#F5F5F7] p-4">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#1D1D1F]">
+                  Biến thể SKU khởi tạo
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Mã SKU</label>
+                    <label
+                      htmlFor="prod-sku-code"
+                      className="block text-xs font-bold text-neutral-700"
+                    >
+                      Mã SKU
+                    </label>
                     <input
+                      id="prod-sku-code"
                       type="text"
                       required
                       value={newSkuCode}
                       onChange={(e) => setNewSkuCode(e.target.value)}
                       placeholder="AWU2-TI-49"
-                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs"
+                      className="mt-1 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 font-mono text-xs text-[#1D1D1F] outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Màu sắc</label>
+                    <label
+                      htmlFor="prod-sku-color"
+                      className="block text-xs font-bold text-neutral-700"
+                    >
+                      Phiên bản / Màu
+                    </label>
                     <input
+                      id="prod-sku-color"
                       type="text"
                       value={newSkuColor}
                       onChange={(e) => setNewSkuColor(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                      placeholder="Natural Titanium"
+                      className="mt-1 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-xs text-[#1D1D1F] outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Giá bán (VND)</label>
+                    <label
+                      htmlFor="prod-sku-price"
+                      className="block text-xs font-bold text-neutral-700"
+                    >
+                      Giá niêm yết (VND)
+                    </label>
                     <input
+                      id="prod-sku-price"
                       type="number"
                       min={0}
                       required
                       value={newSkuPrice}
                       onChange={(e) => setNewSkuPrice(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs tabular-nums"
+                      className="mt-1 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-xs font-semibold text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Tồn kho</label>
+                    <label
+                      htmlFor="prod-sku-stock"
+                      className="block text-xs font-bold text-neutral-700"
+                    >
+                      Tồn kho vật lý
+                    </label>
                     <input
+                      id="prod-sku-stock"
                       type="number"
                       min={0}
                       required
                       value={newSkuStock}
                       onChange={(e) => setNewSkuStock(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs tabular-nums"
+                      className="mt-1 h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-xs font-semibold text-[#1D1D1F] tabular-nums outline-none transition focus:border-[#1D1D1F] focus:ring-2 focus:ring-[#1D1D1F]/15"
                     />
                   </div>
                 </div>
@@ -605,95 +944,83 @@ export function AdminDashboardPage() {
               <button
                 type="submit"
                 disabled={createProductMutation.isPending}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1D1D1F] px-4 text-sm font-bold text-white transition hover:bg-neutral-800 active:scale-[0.99] disabled:opacity-50"
               >
-                <Plus className="h-4 w-4" />
-                {createProductMutation.isPending ? 'Đang tạo...' : 'Tạo sản phẩm'}
+                {createProductMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                <span>
+                  {createProductMutation.isPending ? 'Đang tạo sản phẩm...' : 'Tạo sản phẩm mới'}
+                </span>
               </button>
             </div>
           </form>
 
-          <section className="space-y-4 lg:col-span-7">
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <h2 className="text-base font-bold text-slate-900">
-                Danh sách sản phẩm ({productsQuery.data?.totalCount ?? 0})
-              </h2>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-2 pr-3 font-semibold">Sản phẩm</th>
-                      <th className="py-2 pr-3 font-semibold">Danh mục</th>
-                      <th className="py-2 pr-3 font-semibold">Khả dụng</th>
-                      <th className="py-2 text-right font-semibold">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {productsQuery.data?.items.map((p) => (
-                      <tr key={p.id}>
-                        <td className="py-2.5 pr-3">
-                          <p className="font-semibold text-slate-900">{p.name}</p>
-                          <p className="font-mono text-[11px] text-slate-500">{p.slug}</p>
-                        </td>
-                        <td className="py-2.5 pr-3 text-slate-600">{p.category}</td>
-                        <td className="py-2.5 pr-3 font-semibold tabular-nums">
-                          {p.totalAvailableStock}
-                        </td>
-                        <td className="py-2.5 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedSlug(p.slug)}
-                              className="rounded border border-slate-300 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                              Sửa SKU
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => archiveProductMutation.mutate(p.id)}
-                              className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 font-semibold text-red-700 hover:bg-red-50"
-                              title="Lưu trữ mềm (Archive)"
-                            >
-                              <Archive className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
+          <div className="space-y-6 lg:col-span-7">
+            {/* SKU Quick Editor Drawer Card (shown above or alongside when selected) */}
             {selectedProductQuery.data && (
-              <div className="rounded-lg border border-slate-200 bg-white p-5">
-                <h3 className="text-sm font-bold text-slate-950">
-                  Cập nhật SKU — {selectedProductQuery.data.product.name}
-                </h3>
-                <div className="mt-3 space-y-3">
+              <section className="rounded-2xl border border-[#1D1D1F] bg-white p-6 shadow-xs">
+                <div className="flex items-start justify-between gap-3 border-b border-neutral-100 pb-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#D70018]">
+                      Optimistic Concurrency SKU Editor
+                    </p>
+                    <h2 className="mt-0.5 text-base font-extrabold text-[#1D1D1F]">
+                      {selectedProductQuery.data.product.name}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSlug('')}
+                    aria-label="Đóng bảng sửa SKU"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 hover:bg-[#F5F5F7] hover:text-[#1D1D1F]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-4 space-y-3">
                   {selectedProductQuery.data.product.skus.map((sku) => {
                     const edit = skuEdits[sku.id] ?? {
                       price: String(sku.price),
                       stock: String(sku.stockQuantity),
                     };
+                    const priceInputId = `sku-price-${sku.id}`;
+                    const stockInputId = `sku-stock-${sku.id}`;
+
                     return (
                       <div
                         key={sku.id}
-                        className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 p-3"
+                        className="flex flex-col justify-between gap-4 rounded-xl border border-neutral-200 bg-[#F5F5F7] p-4 sm:flex-row sm:items-end"
                       >
                         <div>
-                          <p className="font-mono text-xs font-bold text-slate-900">{sku.skuCode}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {formatAttributes(sku.attributes)} · Reserved: {sku.reservedQuantity} · v{sku.version}
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-extrabold text-[#1D1D1F]">
+                              {sku.skuCode}
+                            </span>
+                            <span className="rounded border border-neutral-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-neutral-600 tabular-nums">
+                              v{sku.version}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-neutral-600 tabular-nums">
+                            {formatAttributes(sku.attributes)} · Giữ chỗ:{' '}
+                            <strong>{sku.reservedQuantity}</strong> · Khả dụng:{' '}
+                            <strong className="text-emerald-700">{sku.availableQuantity}</strong>
                           </p>
                         </div>
 
-                        <div className="flex flex-wrap items-end gap-2">
+                        <div className="flex flex-wrap items-end gap-2.5">
                           <div>
-                            <label className="block text-[10px] font-semibold uppercase text-slate-500">
-                              Giá (VND)
+                            <label
+                              htmlFor={priceInputId}
+                              className="block text-[11px] font-bold uppercase tracking-wide text-neutral-600"
+                            >
+                              Giá bán (VND)
                             </label>
                             <input
+                              id={priceInputId}
                               type="number"
                               min={0}
                               value={edit.price}
@@ -703,14 +1030,18 @@ export function AdminDashboardPage() {
                                   [sku.id]: { ...edit, price: e.target.value },
                                 }))
                               }
-                              className="mt-0.5 w-32 rounded border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums"
+                              className="mt-1 h-11 w-36 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-semibold text-[#1D1D1F] tabular-nums outline-none focus:border-[#1D1D1F]"
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-semibold uppercase text-slate-500">
-                              Tồn kho
+                            <label
+                              htmlFor={stockInputId}
+                              className="block text-[11px] font-bold uppercase tracking-wide text-neutral-600"
+                            >
+                              Tồn vật lý
                             </label>
                             <input
+                              id={stockInputId}
                               type="number"
                               min={sku.reservedQuantity}
                               value={edit.stock}
@@ -720,26 +1051,130 @@ export function AdminDashboardPage() {
                                   [sku.id]: { ...edit, stock: e.target.value },
                                 }))
                               }
-                              className="mt-0.5 w-20 rounded border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums"
+                              className="mt-1 h-11 w-24 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-semibold text-[#1D1D1F] tabular-nums outline-none focus:border-[#1D1D1F]"
                             />
                           </div>
                           <button
                             type="button"
                             disabled={updateSkuMutation.isPending}
                             onClick={() => updateSkuMutation.mutate(sku)}
-                            className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#1D1D1F] px-4 text-xs font-bold text-white transition hover:bg-neutral-800 disabled:opacity-50"
                           >
                             <Save className="h-3.5 w-3.5" />
-                            Lưu
+                            <span>Lưu SKU</span>
                           </button>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </section>
             )}
-          </section>
+
+            {/* Products Table */}
+            <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+              <div className="flex items-center justify-between gap-2 border-b border-neutral-100 pb-4">
+                <h2 className="text-base font-extrabold text-[#1D1D1F]">
+                  Danh mục sản phẩm hiện hành
+                </h2>
+                <span className="rounded-full bg-[#F5F5F7] px-2.5 py-1 text-xs font-bold text-[#1D1D1F] tabular-nums">
+                  {productsQuery.data?.totalCount ?? 0} sản phẩm
+                </span>
+              </div>
+
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-neutral-200 text-neutral-500">
+                    <tr>
+                      <th className="py-3 pr-3 font-bold uppercase tracking-wider">Sản phẩm</th>
+                      <th className="py-3 pr-3 font-bold uppercase tracking-wider">Danh mục</th>
+                      <th className="py-3 pr-3 font-bold uppercase tracking-wider">Giá từ</th>
+                      <th className="py-3 pr-3 font-bold uppercase tracking-wider">Khả dụng</th>
+                      <th className="py-3 text-right font-bold uppercase tracking-wider">
+                        Thao tác
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {productsQuery.data?.items.map((p) => {
+                      const isSelected = selectedSlug === p.slug;
+                      return (
+                        <tr
+                          key={p.id}
+                          className={isSelected ? 'bg-[#F5F5F7]/70' : 'hover:bg-[#F5F5F7]/40'}
+                        >
+                          <td className="py-3 pr-3">
+                            <div className="flex items-center gap-3">
+                              <ProductVisual
+                                name={p.name}
+                                category={p.category}
+                                slug={p.slug}
+                                brand={p.brand}
+                                thumbnailUrl={p.thumbnailUrl}
+                                zoomOnHover={false}
+                                className="h-11 w-11 shrink-0 rounded-lg border border-neutral-200"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate font-bold text-[#1D1D1F]">{p.name}</p>
+                                <p className="truncate font-mono text-[11px] text-neutral-500">
+                                  {p.slug}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 pr-3">
+                            <span className="inline-flex rounded border border-neutral-200 bg-[#F5F5F7] px-2 py-0.5 font-semibold text-neutral-700">
+                              {p.category}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-3 font-bold text-[#1D1D1F] tabular-nums">
+                            {formatVnd(p.minPrice)}
+                          </td>
+                          <td className="py-3 pr-3">
+                            <span
+                              className={`inline-flex rounded border px-2 py-0.5 font-bold tabular-nums ${
+                                p.totalAvailableStock > 0
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : 'border-red-200 bg-red-50 text-[#D70018]'
+                              }`}
+                            >
+                              {p.totalAvailableStock}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSlug(p.slug)}
+                                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                                  isSelected
+                                    ? 'border-[#1D1D1F] bg-[#1D1D1F] text-white'
+                                    : 'border-neutral-300 bg-white text-[#1D1D1F] hover:bg-[#F5F5F7]'
+                                }`}
+                              >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                <span>Sửa SKU</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={archiveProductMutation.isPending}
+                                onClick={() => archiveProductMutation.mutate(p.id)}
+                                aria-label={`Lưu trữ mềm sản phẩm ${p.name}`}
+                                title="Lưu trữ mềm (Soft Archive)"
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-red-200 bg-white text-[#D70018] transition hover:bg-red-50 disabled:opacity-50"
+                              >
+                                <Archive className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </div>
       )}
     </div>

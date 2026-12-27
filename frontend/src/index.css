@@ -1,20 +1,191 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+}
+
 @layer base {
   :root {
+    /* 60-30-10 Flagship E-Commerce Palette */
     --fm-surface: #f5f5f7;
     --fm-card: #ffffff;
     --fm-ink: #1d1d1f;
+    --fm-ink-secondary: #424245;
     --fm-muted: #6e6e73;
+    --fm-border: #e5e5ea;
+    --fm-border-strong: #d2d2d7;
     --fm-accent: #d70018;
+    --fm-accent-hover: #b80014;
     --fm-accent-warm: #ee4d2d;
+    --fm-accent-soft: #fff5f5;
+    --fm-accent-border: #fad2d6;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    color-scheme: light;
   }
 
   body {
     background-color: var(--fm-surface);
     color: var(--fm-ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+  }
+
+  /* Crisp keyboard accessibility focus ring */
+  :focus-visible {
+    outline: 2px solid var(--fm-ink);
+    outline-offset: 2px;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--fm-ink);
+    outline-offset: 2px;
+  }
+}
+
+/* Hero & Primary Surface Entrance (runs once on mount, never on scroll) */
+@keyframes fm-hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Subtle Neutral Loading Shimmer */
+@keyframes fm-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+[data-enter] {
+  animation: fm-hero-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Tactile Card Lift (2px lift, no tilt) */
+.fm-card {
+  background-color: var(--fm-card);
+  border: 1px solid var(--fm-border);
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease;
+}
+
+.fm-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--fm-border-strong);
+  box-shadow: 0 10px 24px -14px rgba(29, 29, 31, 0.16);
+}
+
+/* Framed Product Photography Zoom (1.03 inside frame) */
+.fm-photo-zoom {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.fm-card:hover .fm-photo-zoom,
+.group:hover .fm-photo-zoom {
+  transform: scale(1.03);
+}
+
+/* Tactile Button Step & Click Press */
+.fm-btn {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.fm-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.fm-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.fm-btn:disabled {
+  transform: none;
+}
+
+/* Neutral Skeleton Placeholder */
+.fm-skeleton {
+  background: linear-gradient(90deg, #ececef 20%, #f6f6f8 50%, #ececef 80%);
+  background-size: 200% 100%;
+  animation: fm-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Respect Reduced Motion Preferences (nothing stays hidden) */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  [data-enter] {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .fm-skeleton {
+    animation: none !important;
+    background: #ececef !important;
+  }
+
+  .fm-card,
+  .fm-card:hover,
+  .fm-photo-zoom,
+  .fm-card:hover .fm-photo-zoom,
+  .group:hover .fm-photo-zoom,
+  .fm-btn,
+  .fm-btn:hover:not(:disabled),
+  .fm-btn:active:not(:disabled) {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
