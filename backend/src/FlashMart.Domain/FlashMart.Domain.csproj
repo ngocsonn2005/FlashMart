@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>FlashMart.Domain</RootNamespace>
+    <AssemblyName>FlashMart.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

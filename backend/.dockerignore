@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/out/
+tests/
+.vs/
+.vscode/
+*.user
+*.log
+TestResults/
+coverage/

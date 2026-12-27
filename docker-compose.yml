@@ -1,0 +1,142 @@
+name: flashmart
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: flashmart-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-flashmart}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flashmart_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-flashmart_db}
+      TZ: UTC
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "shared_buffers=256MB"
+    volumes:
+      - flashmart_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - flashmart_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: flashmart-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-flashmart_redis_password}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-flashmart_redis_password}
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    command:
+      - "sh"
+      - "-c"
+      - 'exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"'
+    volumes:
+      - flashmart_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - flashmart_net
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: flashmart-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-flashmart}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-flashmart_rabbit_password}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-flashmart}
+    ports:
+      - "${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - flashmart_rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - flashmart_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: flashmart-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-flashmart_db}
+      POSTGRES_USER: ${POSTGRES_USER:-flashmart}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flashmart_dev_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-flashmart_redis_password}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_AMQP_PORT: 5672
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-flashmart}
+      RABBITMQ_USER: ${RABBITMQ_USER:-flashmart}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-flashmart_rabbit_password}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3001}
+      JWT_ISSUER: ${JWT_ISSUER:-FlashMart.Api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-FlashMart.Web}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-FlashMart_Dev_Jwt_Secret_Key_2026_Must_Be_Long_And_Secure_64Bytes!}
+      JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+      JWT_REFRESH_TOKEN_DAYS: ${JWT_REFRESH_TOKEN_DAYS:-7}
+      ORDER_PAYMENT_EXPIRATION_MINUTES: ${ORDER_PAYMENT_EXPIRATION_MINUTES:-15}
+      FLASH_SALE_PAYMENT_EXPIRATION_MINUTES: ${FLASH_SALE_PAYMENT_EXPIRATION_MINUTES:-10}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-FlashMart_Dev_Webhook_Hmac_Secret_2026!}
+    ports:
+      - "${API_PORT:-5080}:8080"
+    networks:
+      - flashmart_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: flashmart-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${WEB_PORT:-3001}:80"
+    networks:
+      - flashmart_net
+
+volumes:
+  flashmart_pgdata:
+  flashmart_redisdata:
+  flashmart_rabbitmqdata:
+
+networks:
+  flashmart_net:
+    driver: bridge

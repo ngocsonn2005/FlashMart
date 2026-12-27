@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --fm-surface: #f5f5f7;
+    --fm-card: #ffffff;
+    --fm-ink: #1d1d1f;
+    --fm-muted: #6e6e73;
+    --fm-accent: #d70018;
+    --fm-accent-warm: #ee4d2d;
+  }
+
+  body {
+    background-color: var(--fm-surface);
+    color: var(--fm-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
